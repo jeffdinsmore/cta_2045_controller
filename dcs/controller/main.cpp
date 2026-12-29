@@ -1490,7 +1490,7 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 				{
 					ResponseCodes result = device->basicEndShed(0).get();
 					verifyNormal = result.responesCode == ResponseCode::OK && temperatures.enabled();
-					recovery.due = TemperatureCheck::Clock::now() + chrono::seconds(30);
+					recovery.due = TemperatureCheck::Clock::now();
 					logCtaEvent(
 						"command_completed", "outbound", "run_normal",
 						responseCodeName(result.responesCode), "0",
@@ -1506,8 +1506,13 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 				device->basicQueryOperationalState().get();
 				if (verifyNormal)
 				{
-					this_thread::sleep_until(recovery.due);
-					temperatures.pair(*device, recovery);
+					const auto acceptedAt = recovery.due;
+					for (int delay : {10, 30})
+					{
+						recovery.due = acceptedAt + chrono::seconds(delay);
+						this_thread::sleep_until(recovery.due);
+						temperatures.pair(*device, recovery);
+					}
 				}
 				shutdown = true;
 				break;

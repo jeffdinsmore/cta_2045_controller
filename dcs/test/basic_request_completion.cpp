@@ -2288,6 +2288,8 @@ static void checkTemperatureReadbacks()
     plan.command(accepted, 'o', 1, "heartbeat", start);
     assert(!plan.take(job, start + Seconds(600)));
     plan.command(accepted, 's', 10, "shed1", start);
+    assert(!plan.take(job, start + Seconds(9)));
+    assert(plan.take(job, start + Seconds(10)) && job.eventId == "shed1" && job.source == "post_command");
     assert(!plan.take(job, start + Seconds(29)));
     assert(plan.take(job, start + Seconds(30)) && job.eventId == "shed1" && job.source == "post_command");
     assert(!plan.take(job, start + Seconds(229)));
@@ -2295,6 +2297,8 @@ static void checkTemperatureReadbacks()
     assert(!plan.take(job, start + Seconds(600)));
     plan.command(accepted, 'c', 10, "peak", start);
     plan.command(accepted, 'e', 0, "normal", start + Seconds(90));
+    assert(!plan.take(job, start + Seconds(99)));
+    assert(plan.take(job, start + Seconds(100)) && job.eventId == "normal" && job.source == "post_run_normal");
     assert(!plan.take(job, start + Seconds(119)));
     assert(plan.take(job, start + Seconds(120)) && job.eventId == "normal" && job.source == "post_run_normal");
     assert(!plan.take(job, start + Seconds(600)));
@@ -2312,6 +2316,7 @@ static void checkTemperatureReadbacks()
     offset.eventId = "replacement";
     plan.configuration(configured, offset);
     plan.command(accepted, 's', 0, "load", start);
+    assert(plan.take(job, start + Seconds(10)) && job.eventId == "load");
     for (const auto* id : {"independent", "replacement", "load"})
         assert(plan.take(job, start + Seconds(30)) && job.eventId == id);
     assert(!plan.take(job, start + Seconds(600)));

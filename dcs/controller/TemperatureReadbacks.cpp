@@ -36,17 +36,18 @@ void TemperatureReadbacks::command(const ResponseCodes& result, char cmd, unsign
 {
     if (!accepted(result) || string("aslcgepyY").find(cmd) == string::npos) return;
     lock_guard<std::mutex> guard(mutex);
-    // Replacement events cancel the old observation and its predicted recovery.
+    // Replacement events cancel both old observations and the predicted recovery.
     // Independent SET verification remains pending until termination.
     pending.erase(remove_if(pending.begin(), pending.end(), [cmd](const PendingCheck& c) {
         return cmd == 'e' || (c->first < 0 && c->offset < 0);
     }), pending.end());
-    const auto due = now + chrono::seconds(30);
-    enqueue({due, cmd == 'e' ? "post_run_normal" :
-        cmd == 'Y' ? "post_termination" : "post_command", id});
+    const char* source = cmd == 'e' ? "post_run_normal" :
+        cmd == 'Y' ? "post_termination" : "post_command";
+    for (int delay : {10, 30})
+        enqueue({now + chrono::seconds(delay), source, id});
     const unsigned duration = durationSeconds(cmd, arg);
     if (duration)
-        enqueue({due + chrono::seconds(duration), "event_expiration", id});
+        enqueue({now + chrono::seconds(duration + 30), "event_expiration", id});
 }
 
 void TemperatureReadbacks::configuration(const ResponseCodes& result, TemperatureCheck check)

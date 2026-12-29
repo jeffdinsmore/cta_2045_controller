@@ -660,8 +660,13 @@ Setpoints retain device-reported numeric values without scaling or offset
 corrections; see [setpoint observations](setpoint_observations.md) for the
 verified WH-3 display relationship and WH-4 scale discrepancy. Unsupported or
 failed requests leave value columns blank; later interactive requests do not
-change the startup snapshot. Both present temperature and setpoints are requested
-in each 60-second commodity polling cycle, independently of commodity success.
+change the startup snapshot. Present temperature is polled every 60 seconds.
+After an accepted load-control command, including Run Normal, the controller
+schedules supported setpoint and temperature offset queries at 10 and 30 seconds
+from acceptance. A replacement command cancels outstanding observations for the
+previous event. Configuration writes and predicted event expiration retain a
+single 30-second check. Use the logged timestamps for actual request and response
+times because controller activity can delay dispatch.
 Each query has independent error handling and unsupported-command tracking. Dispatch, completion,
 and decoded response events go to `cta_events.csv`. An explicit
 `command_not_implemented` disables further automatic requests for that particular
