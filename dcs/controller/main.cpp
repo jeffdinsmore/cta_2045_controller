@@ -1177,7 +1177,7 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 	std::thread commodity([&] {
 		commodity_service_loop(ucm, rediscovery, temperatures, simpleSync, device, scheduleEnabled, automaticOutsideComm, stopService, nextUtcSync);
 	});
-	bool reportedDisconnected = false;
+	bool disconnectOnExit = automaticOutsideComm;
     waitForDelay(ucm.restart, 5);
 	while (!shutdown && !ucm.restart)
 	{
@@ -1488,6 +1488,7 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 				break;
 			case 'z':
 			{
+				disconnectOnExit = true;
 				stopService = true;
 				grid.stop();
 				wakeWorker.join();
@@ -1507,10 +1508,6 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 						responseCodeName(result.responesCode), "0",
 						"", "", "shutdown", "2", "0");
 				}
-				cout << "Reporting outside communication disconnected..." << endl;
-				reportOutsideCommunication(*device, OutsideCommuncatonStatusCode::No, "shutdown");
-				reportedDisconnected = true;
-				cout << "Loading..."<< endl;
 				if (!waitForDelay(ucm.restart, 2)) break;
 
 				cout << "Querying operational state after normal command..." << endl;
@@ -1520,6 +1517,8 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 					const auto acceptedAt = recovery.due;
 					for (int delay : {10, 30})
 					{
+						cout << "Shutdown: checking temperature settings " << delay
+						     << " seconds after Run Normal..." << endl;
 						recovery.due = acceptedAt + chrono::seconds(delay);
 						this_thread::sleep_until(recovery.due);
 						temperatures.pair(*device, recovery);
@@ -1779,8 +1778,12 @@ static SessionResult runSession(CEA2045SerialPort& sp, bool scheduleEnabled,
 	if (wakeWorker.joinable()) wakeWorker.join();
 	if (commodity.joinable())
 		commodity.join();
-	if (!ucm.restart && automaticOutsideComm && !reportedDisconnected)
+	// Send the final status only after all polling and recovery reads have stopped.
+	if (!ucm.restart && disconnectOnExit)
+	{
+		cout << "Reporting outside communication disconnected..." << endl;
 		reportOutsideCommunication(*device, OutsideCommuncatonStatusCode::No, "shutdown");
+	}
 	device->shutDown();
 	ucm.finishCommunication();
 	return ucm.restart ? SessionResult::Restart : SessionResult::Quit;

@@ -617,9 +617,12 @@ loop still reads operational state.
   replaces the pending expiration with one recovery observation.
 - The scheduler checks due work after scheduled commands. Serial traffic can
   delay a read. Expiration is an observation and does not send Run Normal.
-  On `z`, the controller sends Run Normal and waits for its final readback
-  when accepted and at least one query is enabled. Plain `q` exits immediately
-  without this recovery sequence.
+  On `z`, the controller stops polling, sends Run Normal and queries operational
+  state. If Run Normal was accepted, enabled temperature checks run at 10 and
+  30 seconds after acceptance. Outside Communication Disconnected (`0E 00`)
+  is the final application command in both manual and automatic modes. The
+  controller waits for its outcome before closing the device. Plain `q` skips
+  recovery and reports disconnected only in automatic mode.
 
 In `cta_events.csv`, use `query_completed` and the event ID to follow a pair.
 The source identifies startup, post-command, predicted expiration or recovery.

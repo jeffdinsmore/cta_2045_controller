@@ -541,7 +541,17 @@ three-byte `02 80 00` reply counts as a successful SET.
 
 The controller defaults to `--outside-comm=manual`. In this mode it sends
 Outside Communication Connection Status (`0x0E`) on interactive or scheduled
-`o` commands, and `z` still reports disconnected at shutdown.
+`o` commands, and `z` reports disconnected at shutdown.
+
+For both interactive and automated runs, `z` stops background polling and
+sends Run Normal. After a two-second wait it queries operational state.
+If Run Normal was accepted, it performs enabled temperature checks at 10
+and 30 seconds after acceptance. The console announces the checks. Once
+those checks finish it sends Outside Communication Disconnected (`0E 00`)
+as the final application command and waits for its outcome. Protocol ACKs
+can still appear in the trace. No further measurement requests follow.
+Plain `q` skips Run Normal and the recovery checks. Automatic mode still
+reports disconnected on normal exit.
 
 To enable the controller-owned heartbeat, build with `make controller` and run
 the following from `dcs/controller`:

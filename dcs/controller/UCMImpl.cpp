@@ -1113,7 +1113,8 @@ void UCMImpl::processOperationalStateReceived(cea2045::cea2045Basic *message)
 		"",
 		std::to_string(static_cast<int>(message->opCode2)),
 		operationalStateName(message->opCode2));
-	cout << "\nPress Enter for a list of commands\n";
+	if (!stopService)
+		cout << "\nPress Enter for a list of commands\n";
 }
 
 // Unmatched reports remain visible in the event log but cannot close a sample.

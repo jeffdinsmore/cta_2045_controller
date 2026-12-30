@@ -554,6 +554,61 @@ def check_schedule_recovery(work, port, env):
     print("PASS: schedule write failures, interrupted dispatch, legacy rows and future events")
 
 
+def check_shutdown_order(work, port, env, mode):
+    """Exercise z with and without the two delayed temperature checks."""
+    log_path = work / f"shutdown-{mode}.log"
+    supported = mode == "auto"
+    seen = []
+    serial = bytearray()
+    with log_path.open("wb") as log, subprocess.Popen(
+            [work / "controller", f"--outside-comm={mode}", "--simple-time-sync=manual"],
+            cwd=work, env=dict(env, CTA_EVENT_LOG_PATH=str(log_path.with_suffix(".csv"))),
+            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT) as proc:
+        try:
+            proc.stdin.write(b"z\n")
+            proc.stdin.flush()
+            deadline = time.monotonic() + 55
+            while proc.poll() is None:
+                assert time.monotonic() < deadline, seen
+                if not select.select([port], [], [], 0.2)[0]:
+                    continue
+                serial.extend(os.read(port, 4096))
+                while len(serial) >= 4:
+                    if serial[0] in (6, 21):
+                        del serial[:2]
+                        continue
+                    size = 6 + int.from_bytes(serial[2:4], "big")
+                    if len(serial) < size:
+                        break
+                    kind, payload = serial[1], bytes(serial[4:size-2])
+                    del serial[:size]
+                    seen.append((kind, payload))
+                    reply = b""
+                    if kind == 1:
+                        reply = basic(19, 0) if payload[0] == 18 else basic(3, payload[0])
+                    elif kind == 3 and payload:
+                        reply = packet(3, bytes([25, 5]))
+                    elif kind == 2 and payload == bytes([1, 1]):
+                        reply = packet(2, bytes([1, 129]) + bytes(14))
+                    elif kind == 2 and payload == bytes([3, 3]) and supported:
+                        reply = packet(2, bytes([3, 131, 0, 0, 3, 0, 0, 125]))
+                    elif kind == 2 and payload:
+                        reply = packet(2, bytes([payload[0], payload[1] | 128, 1]))
+                    os.write(port, bytes([6, 0]) + reply)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    normal, disconnected = (1, bytes([2, 0])), (1, bytes([14, 0]))
+    expected = [normal, (1, bytes([18, 0]))]
+    if supported:
+        expected.extend([(2, bytes([3, 3]))] * 2)
+    assert proc.returncode == 0 and seen.count(disconnected) == 1, seen
+    assert seen[seen.index(normal):] == expected + [disconnected], seen
+    shutdown = log_path.read_text().split("Returning state to normal...")[-1]
+    assert "Press Enter for a list of commands" not in shutdown
+    print(f"PASS: {mode} z sends disconnect last")
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     master, slave = os.openpty()
@@ -585,6 +640,8 @@ extern "C" int __wrap_rename(const char* from, const char* to) {
                         "-I", root, "-I", root / "third_party", "-I", root / "controller",
                         main_cpp, *files, fault, "-Wl,--wrap=rename", "-o", work / "controller"], cwd=work, check=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("CTA_")}
+        for mode in ("manual", "auto"):
+            check_shutdown_order(work, master, env, mode)
         check_schedule_recovery(work, master, env)
         check_scheduled_outcomes(work, master, env)
         check_uncertain_wake(work, master, env)
