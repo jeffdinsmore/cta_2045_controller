@@ -95,6 +95,17 @@ The following options are of special interest:
 
 ## Notes on using the controller
 
+### Maintain UTC time on each station
+
+Run `make update-leap-seconds` from `dcs` as the user who runs the controller.
+The command needs Python 3.9+ and HTTPS access to IANA. It installs a checked
+copy under `$HOME/.local/share/cta2045/` without modifying system tzdata.
+Rebuild once with `make controller` after installing this software version.
+Future data updates take effect on the next UTC exchange without a rebuild.
+Check the startup log for `leap_table`, `expires_utc` and `days_remaining`.
+See [UTC maintenance](controller/README.md#leap-second-table-maintenance)
+for fallback, warnings and offline operation.
+
 Use `y` to start Autonomous Cycling. Choose `1` for automatic length,
 `2` for a fixed 16-byte legacy payload, or `3` for a 17-byte CTA-2045-B
 payload. Entering the event fields directly still selects automatic length.

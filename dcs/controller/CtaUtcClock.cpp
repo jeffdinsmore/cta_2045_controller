@@ -1,6 +1,7 @@
 #include "CtaUtcClock.h"
 
 #include <fstream>
+#include <cstdlib>
 #include <limits>
 #include <sstream>
 #include <sys/timex.h>
@@ -11,14 +12,16 @@ constexpr std::int64_t unixSecondsAtCtaEpoch = 946684800;
 constexpr std::int64_t ntpSecondsAtUnixEpoch = 2208988800;
 constexpr int secondsPerQuarterHour = 15 * 60;
 
-bool readLeapCorrection(std::istream& table, std::int64_t nowNtp, std::int64_t& correction)
+bool readLeapCorrection(std::istream& table, std::int64_t nowNtp, std::int64_t& correction,
+                        std::int64_t& expiration)
 {
 	const auto ctaEpochNtp = ntpSecondsAtUnixEpoch + unixSecondsAtCtaEpoch;
-	std::int64_t expiration = 0;
+	expiration = 0;
+	int previousOffset = 0;
 	std::int64_t previous = 0;
 	int epochOffset = 0;
 	int currentOffset = 0;
-	bool haveEpochOffset = false;
+	bool have2017 = false;
 	std::string line;
 	while (std::getline(table, line))
 	{
@@ -28,7 +31,9 @@ bool readLeapCorrection(std::istream& table, std::int64_t nowNtp, std::int64_t& 
 		if (line.compare(first, 2, "#@") == 0)
 		{
 			std::istringstream expirationField(line.substr(first + 2));
-			if (!(expirationField >> expiration))
+			std::string extra;
+			if (expiration || !(expirationField >> expiration) || expiration <= 0 ||
+			    (expirationField >> extra && extra[0] != '#'))
 				return false;
 			continue;
 		}
@@ -38,19 +43,25 @@ bool readLeapCorrection(std::istream& table, std::int64_t nowNtp, std::int64_t& 
 		std::istringstream row(line);
 		std::int64_t effective;
 		int offset;
-		if (!(row >> effective >> offset) || effective <= previous)
+		std::string extra;
+		if (!(row >> effective >> offset) || effective <= previous || effective % 86400 ||
+		    offset < -1000 || offset > 1000 || (row >> extra && extra[0] != '#') ||
+		    (previous && std::abs(offset - previousOffset) != 1))
 			return false;
 		previous = effective;
+		previousOffset = offset;
+		if (effective == 3692217600LL && offset == 37)
+			have2017 = true;
 		if (effective <= ctaEpochNtp)
 		{
-			haveEpochOffset = true;
 			epochOffset = offset;
 		}
 		if (effective <= nowNtp)
 			currentOffset = offset;
 	}
 
-	if (!table.eof() || !haveEpochOffset || nowNtp >= expiration)
+	if (!table.eof() || table.bad() || epochOffset != 32 || !have2017 ||
+	    previous >= expiration || nowNtp >= expiration)
 		return false;
 	correction = static_cast<std::int64_t>(currentOffset) - epochOffset;
 	return true;
@@ -103,7 +114,8 @@ bool encodeCtaUtcTime(std::time_t now, std::istream& leapTable, CtaUtcTime& resu
 	}
 
 	std::int64_t leapCorrection;
-	if (!readLeapCorrection(leapTable, unixSeconds + ntpSecondsAtUnixEpoch, leapCorrection))
+	std::int64_t expiration;
+	if (!readLeapCorrection(leapTable, unixSeconds + ntpSecondsAtUnixEpoch, leapCorrection, expiration))
 	{
 		error = "invalid_or_expired_leap_second_table";
 		return false;
@@ -118,6 +130,8 @@ bool encodeCtaUtcTime(std::time_t now, std::istream& leapTable, CtaUtcTime& resu
 	}
 
 	CtaUtcTime encoded{};
+	encoded.expirationUnix = expiration - ntpSecondsAtUnixEpoch;
+	encoded.remainingSeconds = encoded.expirationUnix - unixSeconds;
 	if (!readZoneOffsets(now, encoded))
 	{
 		error = "unrepresentable_time_zone_offset";
@@ -163,16 +177,49 @@ bool synchronizedSystemTime(std::time_t& now, std::string& error)
 	return true;
 }
 
+std::string CtaUtcTime::tableDetails() const
+{
+	const auto expiry = static_cast<std::time_t>(expirationUnix);
+	std::tm utc{};
+	char date[32] = {};
+	if (expiry == expirationUnix && gmtime_r(&expiry, &utc))
+		std::strftime(date, sizeof(date), "%Y-%m-%dT%H:%M:%SZ", &utc);
+	return "leap_table=" + tableSource + " expires_utc=" +
+		(date[0] ? std::string(date) : std::to_string(expirationUnix)) +
+		" days_remaining=" + std::to_string(remainingSeconds / 86400);
+}
+
+bool selectCtaUtcTime(std::time_t now, std::istream& local, std::istream& system,
+                      CtaUtcTime& result, std::string& error)
+{
+	CtaUtcTime managed{}, installed{};
+	if (!local && !system)
+	{
+		error = "leap_second_table_unavailable";
+		return false;
+	}
+	const bool haveLocal = local && encodeCtaUtcTime(now, local, managed, error);
+	const bool haveSystem = system && encodeCtaUtcTime(now, system, installed, error);
+	if (!haveLocal && !haveSystem)
+		return false;
+	const bool useLocal = haveLocal && (!haveSystem || managed.expirationUnix >= installed.expirationUnix);
+	result = useLocal ? managed : installed;
+	result.tableSource = useLocal ? "controller" : "system";
+	error.clear();
+	return true;
+}
+
 bool readSystemCtaUtcTime(CtaUtcTime& result, std::string& error)
 {
 	std::time_t now;
 	if (!synchronizedSystemTime(now, error))
 		return false;
-	std::ifstream leapTable("/usr/share/zoneinfo/leap-seconds.list");
-	if (!leapTable)
-	{
-		error = "leap_second_table_unavailable";
-		return false;
-	}
-	return encodeCtaUtcTime(now, leapTable, result, error);
+	const char* home = std::getenv("HOME");
+	std::ifstream local;
+	if (home && *home)
+		local.open(std::string(home) + "/.local/share/cta2045/leap-seconds.list");
+	else
+		local.setstate(std::ios::failbit);
+	std::ifstream system("/usr/share/zoneinfo/leap-seconds.list");
+	return selectCtaUtcTime(now, local, system, result, error);
 }

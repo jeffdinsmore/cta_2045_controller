@@ -12,6 +12,11 @@ struct CtaUtcTime
 	std::uint32_t seconds;
 	std::int8_t zoneQuarterHours;
 	std::uint8_t dstQuarterHours;
+	std::int64_t expirationUnix;
+	std::int64_t remainingSeconds;
+	std::string tableSource;
+	bool expiringSoon() const { return remainingSeconds <= 30 * 86400; }
+	std::string tableDetails() const;
 };
 
 // Only the service loop consumes requests. The interactive thread can arm one.
@@ -30,5 +35,7 @@ public:
 bool synchronizedSystemTime(std::time_t& now, std::string& error);
 bool encodeCtaUtcTime(std::time_t now, std::istream& leapTable, CtaUtcTime& result, std::string& error);
 bool readSystemCtaUtcTime(CtaUtcTime& result, std::string& error);
+bool selectCtaUtcTime(std::time_t now, std::istream& local, std::istream& system,
+                      CtaUtcTime& result, std::string& error);
 
 #endif

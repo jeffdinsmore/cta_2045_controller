@@ -833,7 +833,7 @@ void UCMImpl::processGetUTCTimeResponse(cea2045::cea2045GetUTCTimeResponse *mess
 		message->dstOffsetQuarterHours = time.dstQuarterHours;
 		details = "utc_seconds=" + std::to_string(time.seconds)
 			+ ", zone_quarter_hours=" + std::to_string(time.zoneQuarterHours)
-			+ ", dst_quarter_hours=" + std::to_string(time.dstQuarterHours);
+			+ ", dst_quarter_hours=" + std::to_string(time.dstQuarterHours) + ", " + time.tableDetails();
 		LOG(INFO) << "Get UTC Time reply prepared: " << details;
 	}
 	else

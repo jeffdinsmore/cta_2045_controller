@@ -1523,6 +1523,22 @@ static void checkUtcTime()
     std::string error;
     assert(!encodeCtaUtcTime(1797283581, missingExpiration, time, error));
     assert(error == "invalid_or_expired_leap_second_table");
+    CtaUtcTime selected{};
+    const auto selectTable = [&](std::time_t now, std::string local, std::string system) {
+        std::istringstream a(local), b(system);
+        return selectCtaUtcTime(now, a, b, selected, error);
+    };
+    const auto newer = std::string("#@ 4023129600") + leaps.substr(leaps.find('\n'));
+    assert(selectTable(1797283581, newer, leaps) && selected.tableSource == "controller");
+    assert(selected.seconds == 0x32b31b82 && !selected.expiringSoon());
+    assert(selected.tableDetails().find("2027-06-28T00:00:00Z") != std::string::npos);
+    assert(selectTable(1797283581, leaps, newer) && selected.tableSource == "system");
+    assert(selectTable(1798761600, newer, leaps) && error.empty());
+    assert(selectTable(1797283581, newer + "bad", leaps) && selected.tableSource == "system");
+    assert(selectTable(1798761600 - 30 * 86400, leaps, "") && selected.expiringSoon());
+    assert(selectTable(1798761600 - 30 * 86400 - 1, leaps, "") && !selected.expiringSoon());
+    assert(!selectTable(1798761600, leaps, "broken"));
+    assert(!selectTable(1797283581, newer + "#@ 4100000000\n", "#@ 4023129600\n3124137600 32\n"));
 
     const auto request = makeFrame(0x08, 0x02, {0x02, 0x00});
     RecordingPort port(request, false);

@@ -319,15 +319,26 @@ static chrono::steady_clock::time_point syncUtcTime(ICEA2045DeviceUCM& device, c
 	string details;
 	if (!readSystemCtaUtcTime(time, details))
 	{
-		LOG(WARNING) << "Set UTC Time skipped: " << details;
+		const bool tableError = details == "invalid_or_expired_leap_second_table" || details == "leap_second_table_unavailable";
+		LOG(WARNING) << "Set UTC Time skipped: " << details
+		             << (tableError ? ". Run make update-leap-seconds in dcs." : "");
 		logCtaEvent("command_skipped", "outbound", "set_utc_time", "clock_unavailable",
 			"", details, "", source, "2", "0");
 		return retry;
 	}
 
+	if (time.expiringSoon())
+	{
+		LOG(WARNING) << "Leap-second table expires within 30 days. " << time.tableDetails()
+		             << ". Run make update-leap-seconds in dcs.";
+	}
+	else
+	{
+		LOG(INFO) << "UTC " << time.tableDetails();
+	}
 	details = "utc_seconds=" + to_string(time.seconds)
 		+ ", zone_quarter_hours=" + to_string(time.zoneQuarterHours)
-		+ ", dst_quarter_hours=" + to_string(time.dstQuarterHours);
+		+ ", dst_quarter_hours=" + to_string(time.dstQuarterHours) + ", " + time.tableDetails();
 	logCtaEvent("command_sent", "outbound", "set_utc_time", "pending",
 		"", details, "", source, "2", "0");
 	try

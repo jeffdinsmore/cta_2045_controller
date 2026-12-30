@@ -2,9 +2,12 @@ BUILD_DIR := build/debug
 PROGRAM := $(BUILD_DIR)/cta2045_controller
 COMMODITY_DIAGNOSTIC := $(BUILD_DIR)/cta2045_commodity_read
 
-.PHONY: all controller diagnostic commodity-read schedule run test clean
+.PHONY: all controller diagnostic commodity-read schedule run test clean update-leap-seconds
 
 all: controller
+
+update-leap-seconds:
+	python3 controller/update_leap_seconds.py
 
 controller:
 	cmake -S . -B $(BUILD_DIR) -DCONTROLLER=ON -DCMAKE_BUILD_TYPE=Debug

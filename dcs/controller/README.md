@@ -495,9 +495,36 @@ future automatic offset checks without scheduling additional temperature polls.
 Verification reads the setting only. It does not issue a load command or
 establish that equipment and consent requirements for enablement are met.
 
+### Leap-second table maintenance
+
+From `~/cta_2045_controller/dcs`, run `make update-leap-seconds` as the
+controller account on each station. Do not use sudo. Manual and scheduled
+processes with the same HOME share one table across checkouts. If a service
+uses another account, run the update for that account too.
+
+The Python 3.9+ updater fetches the [IANA list](https://data.iana.org/time-zones/tzdb/leap-seconds.list)
+over HTTPS, checks its embedded checksum, history, date order and validity,
+and replaces the local copy atomically. A failed download or validation
+leaves the previous copy in place. The command rejects a download older
+than the valid installed controller copy. Keep the station clock synchronized.
+
+Both GET and SET read the tables on demand without network access. They use
+the valid table with the later expiration, preferring the controller copy
+on ties. The two locations are
+
+- `$HOME/.local/share/cta2045/leap-seconds.list`
+- `/usr/share/zoneinfo/leap-seconds.list` supplied by `tzdata`
+
+At startup and each SET refresh the log reports the source, UTC expiration
+and full days remaining. Within 30 days of expiration it warns the operator
+to run the update again. The CSV event details also identify the selected
+table. No automatic download occurs. If neither table is usable, repair
+the clock if necessary and run the updater. Check the subsequent SET reply
+for success separately from the table status. Updating the data does not
+force a command or change the retry interval.
+
 When the heater sends Get UTC Time (`02 00`), the controller replies with
-`02 80`, using the synchronized Linux clock and the current
-`/usr/share/zoneinfo/leap-seconds.list` from the station's `tzdata` package.
+`02 80`, using the synchronized Linux clock and the selected table.
 The time zone comes from the controller process. The wire reply carries the
 standard offset and DST adjustment separately. If the clock or leap-second
 table cannot supply reliable time, the reply reports Other Error
